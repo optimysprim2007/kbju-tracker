@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="КБЖУ Трекер">
+<title>КБЖУ + Вес Трекер</title>
+<link rel="manifest" href="data:application/json,{"name":"КБЖУ Трекер","short_name":"КБЖУ","display":"standalone","background_color":"#0f172a","theme_color":"#0f172a","start_url":"."}">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: #0f172a;
+  color: #e2e8f0;
+  min-height: 100vh;
+  padding: env(safe-area-inset-top) 16px env(safe-area-inset-bottom);
+}
+.container { max-width: 500px; margin: 0 auto; }
+h1 { font-size: 1.6rem; text-align: center; margin: 20px 0 10px; font-weight: 700; }
+.subtitle { text-align: center; color: #94a3b8; font-size: 0.9rem; margin-bottom: 24px; }
+.card {
+  background: #1e293b;
+  border-radius: 16px;
+  padding: 18px;
+  margin-bottom: 16px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+}
+label { display: block; font-size: 0.85rem; color: #94a3b8; margin-bottom: 6px; }
+input, select, textarea {
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: none;
+  background: #334155;
+  color: white;
+  font-size: 1rem;
+  margin-bottom: 12px;
+}
+input:focus, select:focus, textarea:focus { outline: 2px solid #3b82f6; }
+.row { display: flex; gap: 10px; }
+.row > div { flex: 1; }
+button {
+  width: 100%;
+  padding: 14px;
+  border: none;
+  border-radius: 14px;
+  background: #3b82f6;
+  color: white;
+  font-size: 1.05rem;
+  font-weight: 600;
+  cursor: pointer;
+  margin-top: 6px;
+}
+button:active { transform: scale(0.98); }
+.entry {
+  background: #1e293b;
+  border-radius: 14px;
+  padding: 14px;
+  margin-bottom: 10px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.entry-info { flex: 1; }
+.entry-date { font-weight: 600; color: #60a5fa; }
+.entry-weight { font-size: 1.2rem; font-weight: 700; margin: 4px 0; }
+.macros { font-size: 0.85rem; color: #cbd5e1; }
+.activity { font-size: 0.8rem; color: #94a3b8; margin-top: 4px; }
+.delete-btn {
+  background: #ef4444;
+  width: auto;
+  padding: 8px 12px;
+  font-size: 0.8rem;
+  border-radius: 10px;
+}
+.chart-container { height: 220px; margin: 10px 0; }
+.empty { text-align: center; color: #64748b; padding: 30px 0; }
+.tabs {
+  display: flex;
+  background: #1e293b;
+  border-radius: 14px;
+  margin-bottom: 16px;
+  overflow: hidden;
+}
+.tab {
+  flex: 1;
+  text-align: center;
+  padding: 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.tab.active { background: #3b82f6; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>КБЖУ + Вес</h1>
+  <div class="subtitle">Личный трекер • данные только на телефоне</div>
+
+  <div class="tabs">
+    <div class="tab active" onclick="showTab('add')">Добавить</div>
+    <div class="tab" onclick="showTab('history')">История</div>
+    <div class="tab" onclick="showTab('chart')">График</div>
+  </div>
+
+  <div id="add-tab" class="card">
+    <label>Дата</label>
+    <input type="date" id="date">
+    <div class="row">
+      <div>
+        <label>Вес (кг)</label>
+        <input type="number" id="weight" step="0.1" placeholder="75.5">
+      </div>
+      <div>
+        <label>Калории</label>
+        <input type="number" id="calories" placeholder="2200">
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label>Белки (г)</label>
+        <input type="number" id="proteins" placeholder="150">
+      </div>
+      <div>
+        <label>Жиры (г)</label>
+        <input type="number" id="fats" placeholder="70">
+      </div>
+      <div>
+        <label>Углеводы (г)</label>
+        <input type="number" id="carbs" placeholder="250">
+      </div>
+    </div>
+    <label>Активность</label>
+    <input type="text" id="activity" placeholder="Тренировка, прогулка, отдых...">
+    <button onclick="saveEntry()">Сохранить запись</button>
+  </div>
+
+  <div id="history-tab" style="display:none;">
+    <div id="entries-list"></div>
+  </div>
+
+  <div id="chart-tab" style="display:none;" class="card">
+    <div class="chart-container">
+      <canvas id="weightChart"></canvas>
+    </div>
+    <div id="chart-empty" class="empty">Добавь записи с весом, чтобы увидеть график</div>
+  </div>
+</div>
+
+<script>
+const STORAGE_KEY = 'kbju_tracker_entries_v1';
+let entries = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+let chart = null;
+
+document.getElementById('date').valueAsDate = new Date();
+
+function showTab(tab) {
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('#add-tab, #history-tab, #chart-tab').forEach(el => el.style.display = 'none');
+  event.target.classList.add('active');
+  document.getElementById(tab + '-tab').style.display = 'block';
+  if (tab === 'history') renderHistory();
+  if (tab === 'chart') renderChart();
+}
+
+function saveEntry() {
+  const date = document.getElementById('date').value;
+  const weight = parseFloat(document.getElementById('weight').value) || null;
+  const calories = parseInt(document.getElementById('calories').value) || null;
+  const proteins = parseInt(document.getElementById('proteins').value) || null;
+  const fats = parseInt(document.getElementById('fats').value) || null;
+  const carbs = parseInt(document.getElementById('carbs').value) || null;
+  const activity = document.getElementById('activity').value.trim();
+
+  if (!date) { alert('Укажи дату'); return; }
+  if (!weight && !calories) { alert('Укажи хотя бы вес или калории'); return; }
+
+  entries.push({
+    id: Date.now(),
+    date,
+    weight,
+    calories,
+    proteins,
+    fats,
+    carbs,
+    activity
+  });
+
+  entries.sort((a, b) => b.date.localeCompare(a.date));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+
+  // Clear form except date
+  ['weight','calories','proteins','fats','carbs','activity'].forEach(id => document.getElementById(id).value = '');
+  alert('Запись сохранена!');
+  showTab('history');
+}
+
+function renderHistory() {
+  const list = document.getElementById('entries-list');
+  if (entries.length === 0) {
+    list.innerHTML = '<div class="empty">Пока нет записей. Добавь первую!</div>';
+    return;
+  }
+  list.innerHTML = entries.map(e => `
+    <div class="entry">
+      <div class="entry-info">
+        <div class="entry-date">${formatDate(e.date)}</div>
+        ${e.weight ? `<div class="entry-weight">${e.weight} кг</div>` : ''}
+        <div class="macros">
+          ${e.calories ? e.calories + ' ккал' : ''}
+          ${e.proteins ? ' • Б ' + e.proteins + 'г' : ''}
+          ${e.fats ? ' • Ж ' + e.fats + 'г' : ''}
+          ${e.carbs ? ' • У ' + e.carbs + 'г' : ''}
+        </div>
+        ${e.activity ? `<div class="activity">${e.activity}</div>` : ''}
+      </div>
+      <button class="delete-btn" onclick="deleteEntry(${e.id})">Удалить</button>
+    </div>
+  `).join('');
+}
+
+function deleteEntry(id) {
+  if (confirm('Удалить эту запись?')) {
+    entries = entries.filter(e => e.id !== id);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+    renderHistory();
+  }
+}
+
+function formatDate(dateStr) {
+  const d = new Date(dateStr + 'T00:00:00');
+  return d.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function renderChart() {
+  const canvas = document.getElementById('weightChart');
+  const empty = document.getElementById('chart-empty');
+  const weightEntries = entries.filter(e => e.weight).sort((a, b) => a.date.localeCompare(b.date));
+
+  if (weightEntries.length < 2) {
+    canvas.style.display = 'none';
+    empty.style.display = 'block';
+    if (chart) chart.destroy();
+    return;
+  }
+
+  canvas.style.display = 'block';
+  empty.style.display = 'none';
+
+  if (chart) chart.destroy();
+
+  chart = new Chart(canvas, {
+    type: 'line',
+    data: {
+      labels: weightEntries.map(e => new Date(e.date + 'T00:00:00').toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' })),
+      datasets: [{
+        label: 'Вес (кг)',
+        data: weightEntries.map(e => e.weight),
+        borderColor: '#3b82f6',
+        backgroundColor: 'rgba(59, 130, 246, 0.1)',
+        tension: 0.3,
+        fill: true,
+        pointRadius: 5,
+        pointBackgroundColor: '#60a5fa'
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' } },
+        x: { ticks: { color: '#94a3b8' }, grid: { display: false } }
+      }
+    }
+  });
+}
+
+// Initial render
+renderHistory();
+</script>
+</body>
+</html>
