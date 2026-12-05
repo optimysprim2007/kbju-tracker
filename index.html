@@ -104,6 +104,7 @@ button:active { transform: scale(0.98); }
     <div class="tab active" onclick="showTab('add')">Добавить</div>
     <div class="tab" onclick="showTab('history')">История</div>
     <div class="tab" onclick="showTab('chart')">График</div>
+    <div class="tab" onclick="showTab('import')">Импорт</div>
   </div>
 
   <div id="add-tab" class="card">
@@ -142,11 +143,12 @@ button:active { transform: scale(0.98); }
     <div id="entries-list"></div>
   </div>
 
-  <div id="chart-tab" style="display:none;" class="card">
-    <div class="chart-container">
-      <canvas id="weightChart"></canvas>
-    </div>
-    <div id="chart-empty" class="empty">Добавь записи с весом, чтобы увидеть график</div>
+  <div id="import-tab" style="display:none;" class="card">
+    <p style="margin-bottom:12px; color:#94a3b8; font-size:0.9rem;">Вставь JSON с записями или загрузи файл entries.json</p>
+    <textarea id="import-json" rows="6" placeholder='[{"date":"2025-09-16","weight":97.5,...}]' style="margin-bottom:12px;"></textarea>
+    <input type="file" id="import-file" accept=".json" style="margin-bottom:12px;">
+    <button onclick="importData()">Импортировать</button>
+    <button onclick="exportData()" style="background:#334155; margin-top:8px;">Экспорт текущих данных</button>
   </div>
 </div>
 
@@ -277,6 +279,76 @@ function renderChart() {
       }
     }
   });
+}
+
+function importData() {
+  let data;
+  const text = document.getElementById('import-json').value.trim();
+  const fileInput = document.getElementById('import-file');
+
+  if (fileInput.files.length > 0) {
+    const reader = new FileReader();
+    reader.onload = e => {
+      try {
+        data = JSON.parse(e.target.result);
+        applyImport(data);
+      } catch (err) {
+        alert('Ошибка чтения файла: ' + err.message);
+      }
+    };
+    reader.readAsText(fileInput.files[0]);
+    return;
+  }
+
+  if (!text) {
+    alert('Вставь JSON или выбери файл');
+    return;
+  }
+
+  try {
+    data = JSON.parse(text);
+    applyImport(data);
+  } catch (err) {
+    alert('Неверный JSON: ' + err.message);
+  }
+}
+
+function applyImport(data) {
+  if (!Array.isArray(data)) {
+    alert('JSON должен быть массивом записей');
+    return;
+  }
+  // Merge, avoid duplicates by date
+  const existingDates = new Set(entries.map(e => e.date));
+  let added = 0;
+  data.forEach(item => {
+    if (item.date && !existingDates.has(item.date)) {
+      entries.push({
+        id: item.id || Date.now() + Math.random(),
+        date: item.date,
+        weight: item.weight ?? null,
+        calories: item.calories ?? null,
+        proteins: item.proteins ?? null,
+        fats: item.fats ?? null,
+        carbs: item.carbs ?? null,
+        activity: item.activity || ''
+      });
+      existingDates.add(item.date);
+      added++;
+    }
+  });
+  entries.sort((a, b) => b.date.localeCompare(a.date));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  alert(`Импортировано ${added} новых записей!`);
+  showTab('history');
+}
+
+function exportData() {
+  const blob = new Blob([JSON.stringify(entries, null, 2)], {type: 'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'kbju-export.json';
+  a.click();
 }
 
 // Initial render
